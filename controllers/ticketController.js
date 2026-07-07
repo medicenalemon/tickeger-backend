@@ -1,4 +1,19 @@
 const Ticket = require('../models/Ticket');
+const Notification = require('../models/Notification');
+
+const createNotification = async (userId, ticketId, message, type) => {
+  if (!userId) return;
+  try {
+    await Notification.create({
+      user: userId,
+      ticket: ticketId,
+      message,
+      type
+    });
+  } catch (error) {
+    console.error('Error creating notification:', error);
+  }
+};
 
 // @desc    Get all tickets (with filters)
 // @route   GET /api/tickets
@@ -127,6 +142,8 @@ const updateTicket = async (req, res) => {
 
     const { title, description, priority, category, status } = req.body;
     
+    const oldStatus = ticket.status;
+
     const updateData = {};
     if (title) updateData.title = title;
     if (description) updateData.description = description;
@@ -144,6 +161,15 @@ const updateTicket = async (req, res) => {
     ticket = await Ticket.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email');
+
+    if (status && status !== oldStatus) {
+      if (ticket.createdBy && ticket.createdBy._id.toString() !== req.user._id.toString()) {
+        await createNotification(ticket.createdBy._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
+      }
+      if (ticket.assignedTo && ticket.assignedTo._id.toString() !== req.user._id.toString()) {
+        await createNotification(ticket.assignedTo._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
+      }
+    }
 
     res.json(ticket);
   } catch (error) {
@@ -169,6 +195,8 @@ const assignTicket = async (req, res) => {
       return res.status(403).json({ message: 'No tienes permisos para asignar este ticket' });
     }
 
+    const oldAssignedTo = ticket.assignedTo ? ticket.assignedTo.toString() : null;
+
     ticket = await Ticket.findByIdAndUpdate(
       req.params.id,
       { 
@@ -179,6 +207,12 @@ const assignTicket = async (req, res) => {
     )
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email');
+
+    if (assignedTo && assignedTo !== oldAssignedTo) {
+      if (assignedTo !== req.user._id.toString()) {
+        await createNotification(assignedTo, ticket._id, `Se te ha asignado el ticket "${ticket.title}"`, 'assignment');
+      }
+    }
 
     res.json(ticket);
   } catch (error) {
@@ -206,6 +240,7 @@ const changeStatus = async (req, res) => {
       return res.status(403).json({ message: 'No tienes permisos para cambiar el estado' });
     }
 
+    const oldStatus = ticket.status;
     const updateData = { status };
     if (['cerrado', 'resuelto'].includes(status)) {
       updateData.closedAt = new Date();
@@ -216,6 +251,15 @@ const changeStatus = async (req, res) => {
     ticket = await Ticket.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email');
+
+    if (status && status !== oldStatus) {
+      if (ticket.createdBy && ticket.createdBy._id.toString() !== req.user._id.toString()) {
+        await createNotification(ticket.createdBy._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
+      }
+      if (ticket.assignedTo && ticket.assignedTo._id.toString() !== req.user._id.toString()) {
+        await createNotification(ticket.assignedTo._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
+      }
+    }
 
     res.json(ticket);
   } catch (error) {
@@ -243,6 +287,14 @@ const addComment = async (req, res) => {
       .populate('createdBy', 'name email role')
       .populate('assignedTo', 'name email role')
       .populate('comments.user', 'name email role');
+
+    // Notify assignee and creator
+    if (updatedTicket.assignedTo && updatedTicket.assignedTo._id.toString() !== req.user._id.toString()) {
+      await createNotification(updatedTicket.assignedTo._id, updatedTicket._id, `Nuevo comentario en el ticket "${updatedTicket.title}"`, 'new_comment');
+    }
+    if (updatedTicket.createdBy && updatedTicket.createdBy._id.toString() !== req.user._id.toString()) {
+      await createNotification(updatedTicket.createdBy._id, updatedTicket._id, `Nuevo comentario en el ticket "${updatedTicket.title}"`, 'new_comment');
+    }
 
     res.status(201).json(updatedTicket);
   } catch (error) {
