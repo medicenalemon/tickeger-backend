@@ -39,8 +39,8 @@ const notifyUsers = async (ticket, message, type, reqUserId, extraUsers = []) =>
       if (id) userIdsToNotify.add(id.toString());
     });
 
-    // Remove the user who triggered the action
-    userIdsToNotify.delete(reqUserId);
+    // Note: We intentionally do NOT remove the user who triggered the action 
+    // because users now want to receive notifications for their own updates.
 
     for (const userId of userIdsToNotify) {
       await createNotification(userId, ticket._id, message, type);
