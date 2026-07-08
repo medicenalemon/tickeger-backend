@@ -184,7 +184,7 @@ const assignTicket = async (req, res) => {
   try {
     const { assignedTo } = req.body;
 
-    let ticket = await Ticket.findById(req.params.id);
+    let ticket = await Ticket.findById(req.params.id).populate('assignedTo', 'name');
 
     if (!ticket) {
       return res.status(404).json({ message: 'Ticket no encontrado' });
@@ -195,7 +195,8 @@ const assignTicket = async (req, res) => {
       return res.status(403).json({ message: 'No tienes permisos para asignar este ticket' });
     }
 
-    const oldAssignedTo = ticket.assignedTo ? ticket.assignedTo.toString() : null;
+    const oldAssignedId = ticket.assignedTo ? ticket.assignedTo._id.toString() : null;
+    const oldAssignedName = ticket.assignedTo ? ticket.assignedTo.name : 'Sin asignar';
 
     ticket = await Ticket.findByIdAndUpdate(
       req.params.id,
@@ -208,9 +209,36 @@ const assignTicket = async (req, res) => {
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email');
 
-    if (assignedTo && assignedTo !== oldAssignedTo) {
-      if (assignedTo !== req.user._id.toString()) {
-        await createNotification(assignedTo, ticket._id, `Se te ha asignado el ticket "${ticket.title}"`, 'assignment');
+    const newAssignedName = ticket.assignedTo ? ticket.assignedTo.name : 'Sin asignar';
+
+    // Handle notifications
+    if (assignedTo !== oldAssignedId) {
+      const message = oldAssignedId 
+        ? `Responsable cambiado de ${oldAssignedName} a ${newAssignedName} en el ticket "${ticket.title}"`
+        : `Se te ha asignado el ticket "${ticket.title}"`;
+
+      // Notify new assignee if changed to someone else
+      if (assignedTo && assignedTo !== req.user._id.toString()) {
+        await createNotification(assignedTo, ticket._id, message, 'assignment');
+      }
+
+      // If it was changed from someone else, notify the old assignee and the creator
+      if (oldAssignedId) {
+        if (oldAssignedId !== req.user._id.toString()) {
+          await createNotification(oldAssignedId, ticket._id, message, 'assignment');
+        }
+        
+        // Notify creator if they didn't make the change and they aren't the new/old assignee
+        const creatorId = ticket.createdBy._id.toString();
+        if (creatorId !== req.user._id.toString() && creatorId !== oldAssignedId && creatorId !== assignedTo) {
+          await createNotification(creatorId, ticket._id, message, 'assignment');
+        }
+      } else {
+        // If it was just assigned (no old assignee), notify the creator if they didn't do it
+        const creatorId = ticket.createdBy._id.toString();
+        if (creatorId !== req.user._id.toString() && creatorId !== assignedTo) {
+          await createNotification(creatorId, ticket._id, `El ticket "${ticket.title}" ha sido asignado a ${newAssignedName}`, 'assignment');
+        }
       }
     }
 
