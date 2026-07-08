@@ -1,5 +1,6 @@
 const Ticket = require('../models/Ticket');
 const Notification = require('../models/Notification');
+const User = require('../models/User');
 
 const createNotification = async (userId, ticketId, message, type) => {
   if (!userId) return;
@@ -12,6 +13,40 @@ const createNotification = async (userId, ticketId, message, type) => {
     });
   } catch (error) {
     console.error('Error creating notification:', error);
+  }
+};
+
+const notifyUsers = async (ticket, message, type, reqUserId, extraUsers = []) => {
+  try {
+    const admins = await User.find({ role: 'admin' }).select('_id');
+    const userIdsToNotify = new Set();
+
+    // Add all admins
+    admins.forEach(admin => userIdsToNotify.add(admin._id.toString()));
+
+    // Add creator
+    if (ticket.createdBy) {
+      userIdsToNotify.add(ticket.createdBy._id ? ticket.createdBy._id.toString() : ticket.createdBy.toString());
+    }
+
+    // Add assigned to
+    if (ticket.assignedTo) {
+      userIdsToNotify.add(ticket.assignedTo._id ? ticket.assignedTo._id.toString() : ticket.assignedTo.toString());
+    }
+
+    // Add any extra users (e.g. old assignee)
+    extraUsers.forEach(id => {
+      if (id) userIdsToNotify.add(id.toString());
+    });
+
+    // Remove the user who triggered the action
+    userIdsToNotify.delete(reqUserId);
+
+    for (const userId of userIdsToNotify) {
+      await createNotification(userId, ticket._id, message, type);
+    }
+  } catch (error) {
+    console.error('Error in notifyUsers:', error);
   }
 };
 
@@ -163,12 +198,12 @@ const updateTicket = async (req, res) => {
       .populate('assignedTo', 'name email');
 
     if (status && status !== oldStatus) {
-      if (ticket.createdBy && ticket.createdBy._id.toString() !== req.user._id.toString()) {
-        await createNotification(ticket.createdBy._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
-      }
-      if (ticket.assignedTo && ticket.assignedTo._id.toString() !== req.user._id.toString()) {
-        await createNotification(ticket.assignedTo._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
-      }
+      await notifyUsers(
+        ticket, 
+        `El estado del ticket "${ticket.title}" cambió a ${status}`, 
+        'status_change', 
+        req.user._id.toString()
+      );
     }
 
     res.json(ticket);
@@ -215,31 +250,9 @@ const assignTicket = async (req, res) => {
     if (assignedTo !== oldAssignedId) {
       const message = oldAssignedId 
         ? `Responsable cambiado de ${oldAssignedName} a ${newAssignedName} en el ticket "${ticket.title}"`
-        : `Se te ha asignado el ticket "${ticket.title}"`;
+        : `El ticket "${ticket.title}" ha sido asignado a ${newAssignedName}`;
 
-      // Notify new assignee if changed to someone else
-      if (assignedTo && assignedTo !== req.user._id.toString()) {
-        await createNotification(assignedTo, ticket._id, message, 'assignment');
-      }
-
-      // If it was changed from someone else, notify the old assignee and the creator
-      if (oldAssignedId) {
-        if (oldAssignedId !== req.user._id.toString()) {
-          await createNotification(oldAssignedId, ticket._id, message, 'assignment');
-        }
-        
-        // Notify creator if they didn't make the change and they aren't the new/old assignee
-        const creatorId = ticket.createdBy._id.toString();
-        if (creatorId !== req.user._id.toString() && creatorId !== oldAssignedId && creatorId !== assignedTo) {
-          await createNotification(creatorId, ticket._id, message, 'assignment');
-        }
-      } else {
-        // If it was just assigned (no old assignee), notify the creator if they didn't do it
-        const creatorId = ticket.createdBy._id.toString();
-        if (creatorId !== req.user._id.toString() && creatorId !== assignedTo) {
-          await createNotification(creatorId, ticket._id, `El ticket "${ticket.title}" ha sido asignado a ${newAssignedName}`, 'assignment');
-        }
-      }
+      await notifyUsers(ticket, message, 'assignment', req.user._id.toString(), [oldAssignedId]);
     }
 
     res.json(ticket);
@@ -281,12 +294,12 @@ const changeStatus = async (req, res) => {
       .populate('assignedTo', 'name email');
 
     if (status && status !== oldStatus) {
-      if (ticket.createdBy && ticket.createdBy._id.toString() !== req.user._id.toString()) {
-        await createNotification(ticket.createdBy._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
-      }
-      if (ticket.assignedTo && ticket.assignedTo._id.toString() !== req.user._id.toString()) {
-        await createNotification(ticket.assignedTo._id, ticket._id, `El estado del ticket "${ticket.title}" cambió a ${status}`, 'status_change');
-      }
+      await notifyUsers(
+        ticket, 
+        `El estado del ticket "${ticket.title}" cambió a ${status}`, 
+        'status_change', 
+        req.user._id.toString()
+      );
     }
 
     res.json(ticket);
@@ -316,13 +329,13 @@ const addComment = async (req, res) => {
       .populate('assignedTo', 'name email role')
       .populate('comments.user', 'name email role');
 
-    // Notify assignee and creator
-    if (updatedTicket.assignedTo && updatedTicket.assignedTo._id.toString() !== req.user._id.toString()) {
-      await createNotification(updatedTicket.assignedTo._id, updatedTicket._id, `Nuevo comentario en el ticket "${updatedTicket.title}"`, 'new_comment');
-    }
-    if (updatedTicket.createdBy && updatedTicket.createdBy._id.toString() !== req.user._id.toString()) {
-      await createNotification(updatedTicket.createdBy._id, updatedTicket._id, `Nuevo comentario en el ticket "${updatedTicket.title}"`, 'new_comment');
-    }
+    // Notify admins, assignee, and creator
+    await notifyUsers(
+      updatedTicket, 
+      `${req.user.name} comentó: "${text}"`, 
+      'new_comment', 
+      req.user._id.toString()
+    );
 
     res.status(201).json(updatedTicket);
   } catch (error) {
