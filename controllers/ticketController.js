@@ -397,6 +397,28 @@ const getStats = async (req, res) => {
   }
 };
 
+// @desc    Delete a ticket
+// @route   DELETE /api/tickets/:id
+// @access  Private (Admin only)
+const deleteTicket = async (req, res) => {
+  try {
+    const ticket = await Ticket.findById(req.params.id);
+
+    if (!ticket) {
+      return res.status(404).json({ message: 'Ticket no encontrado' });
+    }
+
+    // Delete associated notifications
+    await Notification.deleteMany({ ticket: ticket._id });
+
+    await Ticket.findByIdAndDelete(req.params.id);
+
+    res.json({ message: 'Ticket eliminado correctamente' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error al eliminar ticket', error: error.message });
+  }
+};
+
 module.exports = {
   getTickets,
   getTicket,
@@ -405,5 +427,6 @@ module.exports = {
   assignTicket,
   changeStatus,
   addComment,
-  getStats
+  getStats,
+  deleteTicket
 };

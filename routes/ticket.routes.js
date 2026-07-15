@@ -7,7 +7,8 @@ const {
   assignTicket,
   changeStatus,
   addComment,
-  getStats
+  getStats,
+  deleteTicket
 } = require('../controllers/ticketController');
 const { protect, authorize } = require('../middleware/auth');
 
@@ -18,7 +19,7 @@ router.use(protect);
 
 router.get('/stats', authorize('admin'), getStats);
 router.route('/').get(getTickets).post(createTicket);
-router.route('/:id').get(getTicket).put(updateTicket);
+router.route('/:id').get(getTicket).put(updateTicket).delete(authorize('admin'), deleteTicket);
 router.put('/:id/assign', assignTicket);
 router.put('/:id/status', changeStatus);
 router.post('/:id/comments', addComment);
