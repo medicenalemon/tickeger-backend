@@ -90,4 +90,34 @@ const updateProfile = async (req, res) => {
   }
 };
 
-module.exports = { getUsers, getUser, updateUser, deleteUser, updateProfile };
+// @desc    Update password
+// @route   PUT /api/users/profile/password
+// @access  Private
+const updatePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ message: 'Por favor, ingrese la contraseña actual y la nueva' });
+    }
+
+    // We need to fetch the user with the password field explicitly included
+    const user = await User.findById(req.user._id).select('+password');
+
+    // Check if current password is correct
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return res.status(400).json({ message: 'La contraseña actual es incorrecta' });
+    }
+
+    // Update password
+    user.password = newPassword;
+    await user.save();
+
+    res.json({ message: 'Contraseña actualizada correctamente' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error al actualizar contraseña', error: error.message });
+  }
+};
+
+module.exports = { getUsers, getUser, updateUser, deleteUser, updateProfile, updatePassword };

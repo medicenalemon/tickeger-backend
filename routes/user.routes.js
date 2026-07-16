@@ -1,5 +1,5 @@
 const express = require('express');
-const { getUsers, getUser, updateUser, deleteUser, updateProfile } = require('../controllers/userController');
+const { getUsers, getUser, updateUser, deleteUser, updateProfile, updatePassword } = require('../controllers/userController');
 const { protect, authorize } = require('../middleware/auth');
 
 const router = express.Router();
@@ -8,6 +8,7 @@ const router = express.Router();
 router.use(protect);
 
 router.put('/profile', updateProfile);
+router.put('/profile/password', updatePassword);
 router.route('/').get(getUsers);
 router.route('/:id')
   .get(authorize('admin'), getUser)

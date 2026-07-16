@@ -55,7 +55,7 @@ const notifyUsers = async (ticket, message, type, reqUserId, extraUsers = []) =>
 // @access  Private
 const getTickets = async (req, res) => {
   try {
-    const { status, priority, category, assignedTo, search, page = 1, limit = 20 } = req.query;
+    const { status, priority, category, assignedTo, search, startDate, endDate, export: isExport, page = 1, limit = 20 } = req.query;
     
     let query = {};
 
@@ -71,6 +71,21 @@ const getTickets = async (req, res) => {
     if (priority) query.priority = priority;
     if (category) query.category = category;
     if (assignedTo) query.assignedTo = assignedTo;
+    
+    // Date filter logic
+    if (startDate || endDate) {
+      query.createdAt = {};
+      if (startDate) {
+        query.createdAt.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        // Set end date to the end of the selected day
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        query.createdAt.$lte = end;
+      }
+    }
+
     if (search) {
       const searchQuery = { $regex: search, $options: 'i' };
       if (query.$or) {
@@ -85,23 +100,27 @@ const getTickets = async (req, res) => {
       }
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    let ticketsPromise = Ticket.find(query)
+      .populate('createdBy', 'name email')
+      .populate('assignedTo', 'name email')
+      .sort({ createdAt: -1 });
+
+    // If not exporting, apply pagination
+    if (!isExport) {
+      const skip = (parseInt(page) - 1) * parseInt(limit);
+      ticketsPromise = ticketsPromise.skip(skip).limit(parseInt(limit));
+    }
 
     const [tickets, total] = await Promise.all([
-      Ticket.find(query)
-        .populate('createdBy', 'name email')
-        .populate('assignedTo', 'name email')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(parseInt(limit)),
+      ticketsPromise,
       Ticket.countDocuments(query)
     ]);
 
     res.json({
       tickets,
       total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit))
+      page: isExport ? 1 : parseInt(page),
+      pages: isExport ? 1 : Math.ceil(total / parseInt(limit))
     });
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener tickets', error: error.message });
@@ -116,7 +135,9 @@ const getTicket = async (req, res) => {
     const ticket = await Ticket.findById(req.params.id)
       .populate('createdBy', 'name email role')
       .populate('assignedTo', 'name email role')
-      .populate('comments.user', 'name email role');
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
 
     if (!ticket) {
       return res.status(404).json({ message: 'Ticket no encontrado' });
@@ -142,12 +163,31 @@ const createTicket = async (req, res) => {
   try {
     const { title, description, priority, category } = req.body;
 
+    const attachments = [];
+    if (req.files && req.files.length > 0) {
+      req.files.forEach(file => {
+        attachments.push({
+          filename: file.originalname,
+          url: file.path, // Cloudinary URL
+          uploadedBy: req.user._id
+        });
+      });
+    }
+
     const ticket = await Ticket.create({
       title,
       description,
       priority,
       category,
-      createdBy: req.user._id
+      createdBy: req.user._id,
+      attachments,
+      history: [{
+        user: req.user._id,
+        action: 'created',
+        field: 'all',
+        oldValue: '',
+        newValue: 'Ticket creado'
+      }]
     });
 
     const populatedTicket = await Ticket.findById(ticket._id)
@@ -178,24 +218,56 @@ const updateTicket = async (req, res) => {
     const { title, description, priority, category, status } = req.body;
     
     const oldStatus = ticket.status;
-
-    const updateData = {};
-    if (title) updateData.title = title;
-    if (description) updateData.description = description;
-    if (priority) updateData.priority = priority;
-    if (category) updateData.category = category;
-    if (status) updateData.status = status;
+    
+    // Check and log changes
+    const changes = [];
+    if (title && title !== ticket.title) {
+      changes.push({ field: 'title', oldValue: ticket.title, newValue: title });
+      ticket.title = title;
+    }
+    if (description && description !== ticket.description) {
+      changes.push({ field: 'description', oldValue: '...', newValue: '...' });
+      ticket.description = description;
+    }
+    if (priority && priority !== ticket.priority) {
+      changes.push({ field: 'priority', oldValue: ticket.priority, newValue: priority });
+      ticket.priority = priority;
+    }
+    if (category && category !== ticket.category) {
+      changes.push({ field: 'category', oldValue: ticket.category, newValue: category });
+      ticket.category = category;
+    }
+    if (status && status !== ticket.status) {
+      changes.push({ field: 'status', oldValue: ticket.status, newValue: status });
+      ticket.status = status;
+    }
 
     // Set closedAt when status changes to closed/resolved
     if (status && ['cerrado', 'resuelto'].includes(status)) {
-      updateData.closedAt = new Date();
+      ticket.closedAt = new Date();
     } else if (status) {
-      updateData.closedAt = null;
+      ticket.closedAt = null;
     }
 
-    ticket = await Ticket.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
+    if (changes.length > 0) {
+      changes.forEach(change => {
+        ticket.history.push({
+          user: req.user._id,
+          action: 'updated',
+          field: change.field,
+          oldValue: change.oldValue,
+          newValue: change.newValue
+        });
+      });
+      await ticket.save();
+    }
+
+    ticket = await Ticket.findById(req.params.id)
       .populate('createdBy', 'name email')
-      .populate('assignedTo', 'name email');
+      .populate('assignedTo', 'name email')
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
 
     if (status && status !== oldStatus) {
       await notifyUsers(
@@ -233,16 +305,25 @@ const assignTicket = async (req, res) => {
     const oldAssignedId = ticket.assignedTo ? ticket.assignedTo._id.toString() : null;
     const oldAssignedName = ticket.assignedTo ? ticket.assignedTo.name : 'Sin asignar';
 
-    ticket = await Ticket.findByIdAndUpdate(
-      req.params.id,
-      { 
-        assignedTo: assignedTo || null,
-        status: assignedTo ? 'en_progreso' : 'abierto'
-      },
-      { new: true, runValidators: true }
-    )
+    ticket.assignedTo = assignedTo || null;
+    ticket.status = assignedTo ? 'en_progreso' : 'abierto';
+    
+    ticket.history.push({
+      user: req.user._id,
+      action: 'assigned',
+      field: 'assignedTo',
+      oldValue: oldAssignedName,
+      newValue: assignedTo ? 'Usuario Asignado' : 'Sin asignar' // We don't have the new name here, will fetch below
+    });
+
+    await ticket.save();
+
+    ticket = await Ticket.findById(req.params.id)
       .populate('createdBy', 'name email')
-      .populate('assignedTo', 'name email');
+      .populate('assignedTo', 'name email')
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
 
     const newAssignedName = ticket.assignedTo ? ticket.assignedTo.name : 'Sin asignar';
 
@@ -282,16 +363,31 @@ const changeStatus = async (req, res) => {
     }
 
     const oldStatus = ticket.status;
-    const updateData = { status };
+    ticket.status = status;
+    
     if (['cerrado', 'resuelto'].includes(status)) {
-      updateData.closedAt = new Date();
+      ticket.closedAt = new Date();
     } else {
-      updateData.closedAt = null;
+      ticket.closedAt = null;
     }
 
-    ticket = await Ticket.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
+    if (status !== oldStatus) {
+      ticket.history.push({
+        user: req.user._id,
+        action: 'status_change',
+        field: 'status',
+        oldValue: oldStatus,
+        newValue: status
+      });
+      await ticket.save();
+    }
+
+    ticket = await Ticket.findById(req.params.id)
       .populate('createdBy', 'name email')
-      .populate('assignedTo', 'name email');
+      .populate('assignedTo', 'name email')
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
 
     if (status && status !== oldStatus) {
       await notifyUsers(
@@ -321,13 +417,25 @@ const addComment = async (req, res) => {
       return res.status(404).json({ message: 'Ticket no encontrado' });
     }
 
-    ticket.comments.push({ user: req.user._id, text });
+    const attachments = [];
+    if (req.files && req.files.length > 0) {
+      req.files.forEach(file => {
+        attachments.push({
+          filename: file.originalname,
+          url: file.path // Cloudinary URL
+        });
+      });
+    }
+
+    ticket.comments.push({ user: req.user._id, text, attachments });
     await ticket.save();
 
     const updatedTicket = await Ticket.findById(req.params.id)
       .populate('createdBy', 'name email role')
       .populate('assignedTo', 'name email role')
-      .populate('comments.user', 'name email role');
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
 
     // Notify admins, assignee, and creator
     await notifyUsers(
@@ -419,6 +527,125 @@ const deleteTicket = async (req, res) => {
   }
 };
 
+// @desc    Link related ticket
+// @route   POST /api/tickets/:id/related/:relatedId
+// @access  Private (Admin or Creator)
+const linkTicket = async (req, res) => {
+  try {
+    const { id, relatedId } = req.params;
+    const mongoose = require('mongoose');
+
+    const ticket = await Ticket.findById(id);
+    let relatedTicket;
+    
+    if (mongoose.Types.ObjectId.isValid(relatedId)) {
+      relatedTicket = await Ticket.findById(relatedId);
+    } else {
+      let searchNumber = relatedId.toUpperCase().trim();
+      
+      // If it's just numbers, prepend TK- and pad
+      if (/^\d+$/.test(searchNumber)) {
+        searchNumber = `TK-${searchNumber.padStart(4, '0')}`;
+      } 
+      // If it has TK- but lacks padding
+      else if (/^TK-\d+$/.test(searchNumber)) {
+        const numPart = searchNumber.split('-')[1];
+        searchNumber = `TK-${numPart.padStart(4, '0')}`;
+      }
+
+      relatedTicket = await Ticket.findOne({ ticketNumber: searchNumber });
+    }
+
+    if (!ticket || !relatedTicket) {
+      return res.status(404).json({ message: 'Ticket no encontrado. Verifica el ID o número.' });
+    }
+
+    if (ticket._id.toString() === relatedTicket._id.toString()) {
+      return res.status(400).json({ message: 'No puedes vincular un ticket consigo mismo' });
+    }
+
+    // Only admin or creator can link
+    if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'No tienes permisos' });
+    }
+
+    if (!ticket.relatedTickets.includes(relatedTicket._id)) {
+      ticket.relatedTickets.push(relatedTicket._id);
+      ticket.history.push({
+        user: req.user._id,
+        action: 'updated',
+        field: 'relatedTickets',
+        oldValue: '',
+        newValue: `Vinculado al ticket ${relatedTicket.ticketNumber}`
+      });
+      await ticket.save();
+      
+      // Also link symmetrically if desired, but typically one-way is fine or we do both
+      if (!relatedTicket.relatedTickets.includes(ticket._id)) {
+        relatedTicket.relatedTickets.push(ticket._id);
+        await relatedTicket.save();
+      }
+    }
+
+    const updatedTicket = await Ticket.findById(id)
+      .populate('createdBy', 'name email role')
+      .populate('assignedTo', 'name email role')
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
+
+    res.json(updatedTicket);
+  } catch (error) {
+    res.status(500).json({ message: 'Error al vincular ticket', error: error.message });
+  }
+};
+
+// @desc    Unlink related ticket
+// @route   DELETE /api/tickets/:id/related/:relatedId
+// @access  Private (Admin or Creator)
+const unlinkTicket = async (req, res) => {
+  try {
+    const { id, relatedId } = req.params;
+
+    const ticket = await Ticket.findById(id);
+    const relatedTicket = await Ticket.findById(relatedId);
+
+    if (!ticket) {
+      return res.status(404).json({ message: 'Ticket no encontrado' });
+    }
+
+    if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'No tienes permisos' });
+    }
+
+    ticket.relatedTickets = ticket.relatedTickets.filter(r => r.toString() !== relatedId);
+    ticket.history.push({
+      user: req.user._id,
+      action: 'updated',
+      field: 'relatedTickets',
+      oldValue: relatedTicket ? `Vinculado a ${relatedTicket.ticketNumber}` : relatedId,
+      newValue: 'Vínculo removido'
+    });
+    await ticket.save();
+    
+    if (relatedTicket) {
+      relatedTicket.relatedTickets = relatedTicket.relatedTickets.filter(r => r.toString() !== id);
+      await relatedTicket.save();
+    }
+
+    const updatedTicket = await Ticket.findById(id)
+      .populate('createdBy', 'name email role')
+      .populate('assignedTo', 'name email role')
+      .populate('comments.user', 'name email role')
+      .populate('history.user', 'name email role')
+      .populate('relatedTickets', 'ticketNumber title status priority');
+
+    res.json(updatedTicket);
+  } catch (error) {
+    res.status(500).json({ message: 'Error al desvincular ticket', error: error.message });
+  }
+};
+
 module.exports = {
   getTickets,
   getTicket,
@@ -428,5 +655,7 @@ module.exports = {
   changeStatus,
   addComment,
   getStats,
-  deleteTicket
+  deleteTicket,
+  linkTicket,
+  unlinkTicket
 };

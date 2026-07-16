@@ -10,7 +10,15 @@ const commentSchema = new mongoose.Schema({
     type: String,
     required: [true, 'El comentario no puede estar vacío'],
     maxlength: [2000, 'El comentario no puede tener más de 2000 caracteres']
-  }
+  },
+  attachments: [{
+    filename: String,
+    url: String,
+    uploadedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }]
 }, {
   timestamps: true
 });
@@ -57,6 +65,40 @@ const ticketSchema = new mongoose.Schema({
     default: null
   },
   comments: [commentSchema],
+  history: [{
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    },
+    action: {
+      type: String,
+      required: true // 'created', 'updated', 'status_changed', 'assigned'
+    },
+    field: String,
+    oldValue: String,
+    newValue: String,
+    createdAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
+  attachments: [{
+    filename: String,
+    url: String,
+    uploadedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
+  relatedTickets: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Ticket'
+  }],
   closedAt: {
     type: Date,
     default: null
