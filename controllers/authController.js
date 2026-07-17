@@ -18,7 +18,7 @@ const register = async (req, res) => {
     // Check if user already exists
     const userExists = await User.findOne({ email });
     if (userExists) {
-      return res.status(400).json({ message: 'El email ya está registrado' });
+      return res.status(400).json({ message: req.t('auth.emailExists') });
     }
 
     // Create user
@@ -32,7 +32,7 @@ const register = async (req, res) => {
       token: generateToken(user._id)
     });
   } catch (error) {
-    res.status(500).json({ message: 'Error al registrar usuario', error: error.message });
+    res.status(500).json({ message: req.t('auth.registerError'), error: error.message });
   }
 };
 
@@ -46,18 +46,18 @@ const login = async (req, res) => {
     // Check for user
     const user = await User.findOne({ email }).select('+password');
     if (!user) {
-      return res.status(401).json({ message: 'Credenciales inválidas' });
+      return res.status(401).json({ message: req.t('auth.invalidCredentials') });
     }
 
     // Check if account is active
     if (!user.isActive) {
-      return res.status(401).json({ message: 'Cuenta desactivada, contacte al administrador' });
+      return res.status(401).json({ message: req.t('auth.accountDisabled') });
     }
 
     // Check password
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
-      return res.status(401).json({ message: 'Credenciales inválidas' });
+      return res.status(401).json({ message: req.t('auth.invalidCredentials') });
     }
 
     res.json({
@@ -68,7 +68,7 @@ const login = async (req, res) => {
       token: generateToken(user._id)
     });
   } catch (error) {
-    res.status(500).json({ message: 'Error al iniciar sesión', error: error.message });
+    res.status(500).json({ message: req.t('auth.loginError'), error: error.message });
   }
 };
 
@@ -80,7 +80,7 @@ const getMe = async (req, res) => {
     const user = await User.findById(req.user._id);
     res.json(user);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener perfil', error: error.message });
+    res.status(500).json({ message: req.t('auth.profileError'), error: error.message });
   }
 };
 

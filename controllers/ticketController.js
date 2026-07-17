@@ -123,7 +123,7 @@ const getTickets = async (req, res) => {
       pages: isExport ? 1 : Math.ceil(total / parseInt(limit))
     });
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener tickets', error: error.message });
+    res.status(500).json({ message: req.t('ticket.getTicketsError'), error: error.message });
   }
 };
 
@@ -140,19 +140,19 @@ const getTicket = async (req, res) => {
       .populate('relatedTickets', 'ticketNumber title status priority');
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     // Non-admin users can only view their own tickets or tickets assigned to them
     if (req.user.role !== 'admin' && 
         ticket.createdBy._id.toString() !== req.user._id.toString() &&
         (!ticket.assignedTo || ticket.assignedTo._id.toString() !== req.user._id.toString())) {
-      return res.status(403).json({ message: 'No tienes permisos para ver este ticket' });
+      return res.status(403).json({ message: req.t('ticket.noPermissionView') });
     }
 
     res.json(ticket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.getTicketError'), error: error.message });
   }
 };
 
@@ -195,7 +195,7 @@ const createTicket = async (req, res) => {
 
     res.status(201).json(populatedTicket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al crear ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.createError'), error: error.message });
   }
 };
 
@@ -207,12 +207,12 @@ const updateTicket = async (req, res) => {
     let ticket = await Ticket.findById(req.params.id);
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     // Only admin or creator can update
     if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'No tienes permisos para actualizar este ticket' });
+      return res.status(403).json({ message: req.t('ticket.noPermissionUpdate') });
     }
 
     const { title, description, priority, category, status } = req.body;
@@ -280,7 +280,7 @@ const updateTicket = async (req, res) => {
 
     res.json(ticket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al actualizar ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.updateError'), error: error.message });
   }
 };
 
@@ -294,12 +294,12 @@ const assignTicket = async (req, res) => {
     let ticket = await Ticket.findById(req.params.id).populate('assignedTo', 'name');
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     // Only admin or creator can assign
     if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'No tienes permisos para asignar este ticket' });
+      return res.status(403).json({ message: req.t('ticket.noPermissionAssign') });
     }
 
     const oldAssignedId = ticket.assignedTo ? ticket.assignedTo._id.toString() : null;
@@ -338,7 +338,7 @@ const assignTicket = async (req, res) => {
 
     res.json(ticket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al asignar ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.assignError'), error: error.message });
   }
 };
 
@@ -352,14 +352,14 @@ const changeStatus = async (req, res) => {
     let ticket = await Ticket.findById(req.params.id);
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     // Only admin or assigned user can change status
     if (req.user.role !== 'admin' && 
         (!ticket.assignedTo || ticket.assignedTo.toString() !== req.user._id.toString()) &&
         ticket.createdBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'No tienes permisos para cambiar el estado' });
+      return res.status(403).json({ message: req.t('ticket.noPermissionStatus') });
     }
 
     const oldStatus = ticket.status;
@@ -400,7 +400,7 @@ const changeStatus = async (req, res) => {
 
     res.json(ticket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al cambiar estado', error: error.message });
+    res.status(500).json({ message: req.t('ticket.statusChangeError'), error: error.message });
   }
 };
 
@@ -414,7 +414,7 @@ const addComment = async (req, res) => {
     const ticket = await Ticket.findById(req.params.id);
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     const attachments = [];
@@ -447,7 +447,7 @@ const addComment = async (req, res) => {
 
     res.status(201).json(updatedTicket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al agregar comentario', error: error.message });
+    res.status(500).json({ message: req.t('ticket.addCommentError'), error: error.message });
   }
 };
 
@@ -501,7 +501,7 @@ const getStats = async (req, res) => {
       recentTickets
     });
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener estadísticas', error: error.message });
+    res.status(500).json({ message: req.t('ticket.getStatsError'), error: error.message });
   }
 };
 
@@ -513,7 +513,7 @@ const deleteTicket = async (req, res) => {
     const ticket = await Ticket.findById(req.params.id);
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     // Delete associated notifications
@@ -521,9 +521,9 @@ const deleteTicket = async (req, res) => {
 
     await Ticket.findByIdAndDelete(req.params.id);
 
-    res.json({ message: 'Ticket eliminado correctamente' });
+    res.json({ message: req.t('ticket.deleteSuccess') });
   } catch (error) {
-    res.status(500).json({ message: 'Error al eliminar ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.deleteError'), error: error.message });
   }
 };
 
@@ -557,16 +557,16 @@ const linkTicket = async (req, res) => {
     }
 
     if (!ticket || !relatedTicket) {
-      return res.status(404).json({ message: 'Ticket no encontrado. Verifica el ID o número.' });
+      return res.status(404).json({ message: req.t('ticket.linkInvalid') });
     }
 
     if (ticket._id.toString() === relatedTicket._id.toString()) {
-      return res.status(400).json({ message: 'No puedes vincular un ticket consigo mismo' });
+      return res.status(400).json({ message: req.t('ticket.linkSelf') });
     }
 
     // Only admin or creator can link
     if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'No tienes permisos' });
+      return res.status(403).json({ message: req.t('ticket.noPermission') });
     }
 
     if (!ticket.relatedTickets.includes(relatedTicket._id)) {
@@ -596,7 +596,7 @@ const linkTicket = async (req, res) => {
 
     res.json(updatedTicket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al vincular ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.linkError'), error: error.message });
   }
 };
 
@@ -611,11 +611,11 @@ const unlinkTicket = async (req, res) => {
     const relatedTicket = await Ticket.findById(relatedId);
 
     if (!ticket) {
-      return res.status(404).json({ message: 'Ticket no encontrado' });
+      return res.status(404).json({ message: req.t('ticket.notFound') });
     }
 
     if (req.user.role !== 'admin' && ticket.createdBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'No tienes permisos' });
+      return res.status(403).json({ message: req.t('ticket.noPermission') });
     }
 
     ticket.relatedTickets = ticket.relatedTickets.filter(r => r.toString() !== relatedId);
@@ -642,7 +642,7 @@ const unlinkTicket = async (req, res) => {
 
     res.json(updatedTicket);
   } catch (error) {
-    res.status(500).json({ message: 'Error al desvincular ticket', error: error.message });
+    res.status(500).json({ message: req.t('ticket.unlinkError'), error: error.message });
   }
 };
 

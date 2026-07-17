@@ -15,6 +15,9 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+const { i18next, middleware } = require('./i18n');
+app.use(middleware.handle(i18next));
+
 // Routes
 app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/tickets', require('./routes/ticket.routes'));
