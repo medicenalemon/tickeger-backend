@@ -51,7 +51,7 @@ const ticketSchema = new mongoose.Schema({
   },
   category: {
     type: String,
-    enum: ['mantenimiento', 'soporte_tecnico', 'solicitud_cambio', 'bug', 'otro'],
+    enum: ['mantenimiento', 'soporte_tecnico', 'solicitud_cambio', 'bug', 'accesos_permisos', 'consulta', 'hardware', 'redes', 'mejora', 'otro'],
     default: 'otro'
   },
   createdBy: {
