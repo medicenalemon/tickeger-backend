@@ -1,6 +1,7 @@
 const Ticket = require('../models/Ticket');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
+const { sendAssignmentEmail } = require('../services/emailService');
 
 const createNotification = async (userId, ticketId, message, type) => {
   if (!userId) return;
@@ -334,6 +335,18 @@ const assignTicket = async (req, res) => {
         : `El ticket "${ticket.title}" ha sido asignado a ${newAssignedName}`;
 
       await notifyUsers(ticket, message, 'assignment', req.user._id.toString(), [oldAssignedId]);
+
+      // Send email notification to the newly assigned user (fire-and-forget)
+      if (ticket.assignedTo && ticket.assignedTo.email) {
+        sendAssignmentEmail(
+          ticket.assignedTo.email,
+          ticket.assignedTo.name,
+          ticket.title,
+          ticket.ticketNumber,
+          ticket._id.toString(),
+          req.user.name
+        );
+      }
     }
 
     res.json(ticket);
